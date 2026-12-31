@@ -197,6 +197,8 @@
                 <BP_OCI_REVISION>${buildNumber}</BP_OCI_REVISION>
                 <BP_OCI_TITLE>${project.name}</BP_OCI_TITLE>
                 <BP_OCI_VERSION>${project.version}</BP_OCI_VERSION>
+                <!-- The jar this adds does not load on Spring Boot 4.2, and no service uses bindings. -->
+                <BP_SPRING_CLOUD_BINDINGS_DISABLED>true</BP_SPRING_CLOUD_BINDINGS_DISABLED>
                 <SOURCE_DATE_EPOCH>${cardo.source-date-epoch}</SOURCE_DATE_EPOCH>
               </env>
               <launchCache>
