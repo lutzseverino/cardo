@@ -5,15 +5,14 @@ set -Eeuo pipefail
 root_directory=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 cd "$root_directory"
 
-if [[ $# -lt 3 || $# -gt 4 ]]; then
-  echo "usage: $0 <version> <candidate-images.json> <digest-output.json> [previous-release-manifest.json]" >&2
+if [[ $# -ne 3 ]]; then
+  echo "usage: $0 <version> <candidate-images.json> <digest-output.json>" >&2
   exit 2
 fi
 
 version=$1
 candidate_manifest=$2
 digest_output=$3
-previous_manifest=${4:-}
 command -v docker >/dev/null || { echo "docker is required" >&2; exit 1; }
 command -v jq >/dev/null || { echo "jq is required" >&2; exit 1; }
 : "${GHCR_PUBLISH_TOKEN:?GHCR_PUBLISH_TOKEN is required to publish GHCR images}"
@@ -55,22 +54,12 @@ for service in identity invite billing; do
 
   : >"$remote_error"
   if remote=$(registry_digest "$reference" 2>"$remote_error"); then
-    expected=
-    if [[ -n $previous_manifest && -f $previous_manifest ]]; then
-      expected=$(jq --raw-output --arg service "$service" \
-        '.images[] | select(.service == $service) | .digest // empty' "$previous_manifest")
-    fi
-    if [[ -n $expected ]]; then
-      [[ $remote == "$expected" ]] \
-        || { echo "$reference digest $remote differs from recorded $expected" >&2; exit 1; }
-    else
-      docker pull "$reference" >/dev/null
-      pulled_id=$(docker image inspect --format '{{.Id}}' "$reference")
-      [[ $pulled_id == "$local_id" ]] || {
-        echo "$reference already exists with content ID $pulled_id, not validated candidate $local_id" >&2
-        exit 1
-      }
-    fi
+    docker pull "$reference" >/dev/null
+    pulled_id=$(docker image inspect --format '{{.Id}}' "$reference")
+    [[ $pulled_id == "$local_id" ]] || {
+      echo "$reference already exists with content ID $pulled_id, not validated candidate $local_id" >&2
+      exit 1
+    }
     digest=$remote
   elif grep --ignore-case --extended-regexp 'manifest unknown|no such manifest|not found' \
     "$remote_error" >/dev/null; then

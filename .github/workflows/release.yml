@@ -1,20 +1,9 @@
 name: Release
 
 on:
-  workflow_dispatch:
-    inputs:
-      version:
-        description: Exact SemVer release version
-        required: true
-        type: string
-      revision:
-        description: Exact full commit SHA currently at main
-        required: true
-        type: string
-      release_notes:
-        description: Curated consumer impact, deprecations, and migration notes
-        required: true
-        type: string
+  push:
+    tags:
+      - v*
 
 concurrency:
   group: cardo-global-release
@@ -22,68 +11,30 @@ concurrency:
 
 permissions: {}
 
-env:
-  RELEASE_NOTES: ${{ inputs.release_notes }}
-  RELEASE_REVISION: ${{ inputs.revision }}
-  RELEASE_VERSION: ${{ inputs.version }}
-
 jobs:
   candidate:
     outputs:
-      github_prerelease: ${{ steps.release-request.outputs.github_prerelease }}
+      revision: ${{ steps.request.outputs.revision }}
+      version: ${{ steps.request.outputs.version }}
     permissions:
       contents: read
       vulnerability-alerts: read
     runs-on: ubuntu-24.04
     steps:
-      - name: Reject non-resumable partial prereleases
-        run: |
-          case "$RELEASE_VERSION" in
-            0.1.0-rc.1)
-              echo '0.1.0-rc.1 is a non-resumable runtime exposure incident; choose a new, unused version.' >&2
-              exit 1
-              ;;
-            0.1.0-rc.2)
-              echo '0.1.0-rc.2 is a non-resumable public-Maven-only partial prerelease; choose a new, unused version.' >&2
-              exit 1
-              ;;
-            0.1.0-rc.4)
-              echo '0.1.0-rc.4 is a non-resumable public-Maven-only partial prerelease with invalid vulnerability evidence; choose a new, unused version.' >&2
-              exit 1
-              ;;
-          esac
-      - name: Check out exact revision
+      - name: Check out the tagged revision
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-          ref: ${{ inputs.revision }}
-      - name: Restore preserved release anchor
-        id: release-anchor
+          persist-credentials: false
+      - name: Validate the tag and its release notes
+        id: request
         env:
-          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.ref_name }}
         run: |
-          mkdir -p "$RUNNER_TEMP/release-anchor"
-          if draft=$(gh release view "v$RELEASE_VERSION" --json isDraft --jq .isDraft 2>/dev/null); then
-            [[ $draft == true ]] || { echo "v$RELEASE_VERSION is already published" >&2; exit 1; }
-            gh release download "v$RELEASE_VERSION" \
-              --pattern release-manifest.json --pattern central-bundle.zip \
-              --dir "$RUNNER_TEMP/release-anchor"
-            echo 'restored=true' >>"$GITHUB_OUTPUT"
-          else
-            echo 'restored=false' >>"$GITHUB_OUTPUT"
-          fi
-      - name: Validate immutable release request
-        id: release-request
-        run: |
-          [[ -n "${RELEASE_NOTES//[[:space:]]/}" ]] || { echo 'release notes are required' >&2; exit 1; }
-          anchor=()
-          if [[ '${{ steps.release-anchor.outputs.restored }}' == true ]]; then
-            anchor+=("$RUNNER_TEMP/release-anchor/release-manifest.json")
-            anchor+=("$RUNNER_TEMP/release-anchor/central-bundle.zip")
-          fi
-          scripts/release/validate-request.sh "$RELEASE_VERSION" "$RELEASE_REVISION" "${anchor[@]}"
-          echo "github_prerelease=$(scripts/release/validate-version.py \
-            "$RELEASE_VERSION" --github-prerelease)" >>"$GITHUB_OUTPUT"
+          request=$(scripts/release/validate-tag.sh "$RELEASE_TAG")
+          echo "$request" >>"$GITHUB_OUTPUT"
+          sed 's/^version=/RELEASE_VERSION=/; s/^revision=/RELEASE_REVISION=/' \
+            <<<"$request" >>"$GITHUB_ENV"
       - name: Set up Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -117,13 +68,6 @@ jobs:
           scripts/release/test-compatibility-fixtures.sh
       - name: Stage allowlisted Maven candidate
         run: scripts/release/stage-maven.sh "$RELEASE_VERSION" "$RELEASE_REVISION" "$RUNNER_TEMP/candidate"
-      - name: Match candidate to preserved release anchor
-        if: steps.release-anchor.outputs.restored == 'true'
-        run: |
-          scripts/release/validate-request.sh "$RELEASE_VERSION" "$RELEASE_REVISION" \
-            "$RUNNER_TEMP/release-anchor/release-manifest.json" \
-            "$RUNNER_TEMP/release-anchor/central-bundle.zip" \
-            "$RUNNER_TEMP/candidate/central-bundle.zip"
       - name: Prove fresh standalone consumer
         run: scripts/release/verify-consumer.sh "$RELEASE_VERSION" "$RUNNER_TEMP/candidate/maven-repository"
       - name: Bundle release OpenAPI contracts
@@ -132,25 +76,22 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
-          scripts/release/fetch-previous-stable.sh "$RUNNER_TEMP/previous-release-manifest.json"
-          if [[ -s "$RUNNER_TEMP/previous-release-manifest.json" ]]; then
-            previous_version=$(jq --raw-output .version "$RUNNER_TEMP/previous-release-manifest.json")
-            previous_revision=$(jq --raw-output .sourceRevision "$RUNNER_TEMP/previous-release-manifest.json")
-            scripts/release/download-previous-maven.sh \
-              "$RUNNER_TEMP/previous-release-manifest.json" "$RUNNER_TEMP/previous-maven"
-            scripts/release/compare-java-api.sh \
-              "$RUNNER_TEMP/previous-maven" "$previous_version" \
+          previous="$RUNNER_TEMP/candidate/previous-release-manifest.json"
+          scripts/release/fetch-previous-stable.sh "$RELEASE_VERSION" "$previous"
+          if [[ -s $previous ]]; then
+            scripts/release/download-previous-maven.sh "$previous" "$RUNNER_TEMP/previous-maven"
+            scripts/release/compare-java-api.sh "$previous" "$RUNNER_TEMP/previous-maven" \
               "$RUNNER_TEMP/candidate/maven-repository" "$RELEASE_VERSION" \
-              "$previous_revision" "$RUNNER_TEMP/java-compatibility"
+              "$RUNNER_TEMP/java-compatibility"
             set +e
             scripts/release/compare-released-openapi.sh \
-              "$RUNNER_TEMP/previous-release-manifest.json" "$RUNNER_TEMP/candidate/openapi" \
+              "$previous" "$RUNNER_TEMP/candidate/openapi" \
               "$RUNNER_TEMP/oasdiff" "$RUNNER_TEMP/openapi-compatibility"
             status=$?
             set -e
             if [[ $status -eq 10 ]]; then
               scripts/release/check-break-policy.py OpenAPI-Migration \
-                "$previous_revision" "$RELEASE_REVISION"
+                "$(jq --raw-output .sourceRevision "$previous")" "$RELEASE_REVISION"
             elif [[ $status -ne 0 ]]; then
               exit "$status"
             fi
@@ -165,7 +106,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh api --paginate repos/${{ github.repository }}/dependabot/alerts \
+          gh api --paginate "repos/$GITHUB_REPOSITORY/dependabot/alerts" \
             --jq '.[]' >"$RUNNER_TEMP/dependabot-alerts.jsonl"
           jq --slurp . "$RUNNER_TEMP/dependabot-alerts.jsonl" \
             >"$RUNNER_TEMP/dependabot-alerts.json"
@@ -174,39 +115,38 @@ jobs:
             "$RUNNER_TEMP/candidate/vulnerability-report.json"
       - name: Create candidate release manifest
         run: |
-          arguments=()
-          if [[ -s "$RUNNER_TEMP/previous-release-manifest.json" ]]; then
-            arguments+=(--previous-version "$(jq --raw-output .version "$RUNNER_TEMP/previous-release-manifest.json")")
-            arguments+=(--previous-revision "$(jq --raw-output .sourceRevision "$RUNNER_TEMP/previous-release-manifest.json")")
-          fi
           scripts/release/create-manifest.py \
-            "$RELEASE_VERSION" "$RELEASE_REVISION" "$RUNNER_TEMP/candidate" "${arguments[@]}"
-          cp "$RUNNER_TEMP/previous-release-manifest.json" "$RUNNER_TEMP/candidate/previous-release-manifest.json"
+            "$RELEASE_VERSION" "$RELEASE_REVISION" "$RUNNER_TEMP/candidate" \
+            --previous-manifest "$RUNNER_TEMP/candidate/previous-release-manifest.json"
       - name: Upload validated candidate
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: cardo-${{ inputs.version }}-${{ inputs.revision }}
+          name: candidate
           path: ${{ runner.temp }}/candidate
           if-no-files-found: error
-          retention-days: 7
+          overwrite: true
+          retention-days: 30
 
-  publish:
+  # The signed bundle and what Central answered are kept as artifacts of this
+  # run, so that every later attempt continues the same publication.
+  publish-central:
     needs: candidate
-    outputs:
-      central_state: ${{ steps.central.outputs.state }}
-      github_prerelease: ${{ needs.candidate.outputs.github_prerelease }}
     environment: release
+    env:
+      RELEASE_REVISION: ${{ needs.candidate.outputs.revision }}
+      RELEASE_VERSION: ${{ needs.candidate.outputs.version }}
     permissions:
-      attestations: write
-      contents: write
-      id-token: write
+      actions: read
+      contents: read
     runs-on: ubuntu-24.04
+    timeout-minutes: 330
     steps:
-      - name: Check out exact revision
+      - name: Check out the tagged revision
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-          ref: ${{ inputs.revision }}
+          persist-credentials: false
+          ref: ${{ needs.candidate.outputs.revision }}
       - name: Set up Java
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
@@ -216,72 +156,41 @@ jobs:
       - name: Download validated candidate
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: cardo-${{ inputs.version }}-${{ inputs.revision }}
+          name: candidate
           path: ${{ runner.temp }}/candidate
-      - name: Restore an exact prior signed bundle
-        id: prior-central
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Restore Central records of earlier attempts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: central-*
+          path: ${{ runner.temp }}/central-records
+          merge-multiple: true
+          github-token: ${{ github.token }}
+          run-id: ${{ github.run_id }}
+      - name: Reuse an earlier signed bundle
+        id: signed
         run: |
-          mkdir -p "$RUNNER_TEMP/prior-central"
-          if gh release download "v$RELEASE_VERSION" \
-            --pattern central-bundle.zip \
-            --dir "$RUNNER_TEMP/prior-central" 2>/dev/null; then
-            gh release download "v$RELEASE_VERSION" \
-              --pattern release-manifest.json \
-              --dir "$RUNNER_TEMP/prior-central"
-            gh release download "v$RELEASE_VERSION" \
-              --pattern central-deployment-id.txt \
-              --dir "$RUNNER_TEMP/prior-central" 2>/dev/null || true
+          bundle="$RUNNER_TEMP/central-records/central-bundle.zip"
+          if [[ -f $bundle ]]; then
             mkdir -p "$RUNNER_TEMP/signed/maven-repository"
-            cp "$RUNNER_TEMP/prior-central/central-bundle.zip" "$RUNNER_TEMP/signed/central-bundle.zip"
-            unzip -q "$RUNNER_TEMP/signed/central-bundle.zip" -d "$RUNNER_TEMP/signed/maven-repository"
-            if [[ -f "$RUNNER_TEMP/prior-central/central-deployment-id.txt" ]]; then
-              cp "$RUNNER_TEMP/prior-central/central-deployment-id.txt" "$RUNNER_TEMP/central-deployment-id.txt"
-            fi
+            cp "$bundle" "$RUNNER_TEMP/signed/central-bundle.zip"
+            unzip -q "$bundle" -d "$RUNNER_TEMP/signed/maven-repository"
             echo 'restored=true' >>"$GITHUB_OUTPUT"
           else
             echo 'restored=false' >>"$GITHUB_OUTPUT"
           fi
-      - name: Validate immutable release request again
-        run: |
-          if [[ '${{ steps.prior-central.outputs.restored }}' == true ]]; then
-            manifest="$RUNNER_TEMP/prior-central/release-manifest.json"
-            bundle="$RUNNER_TEMP/prior-central/central-bundle.zip"
-          else
-            manifest="$RUNNER_TEMP/candidate/release-manifest.json"
-            bundle="$RUNNER_TEMP/candidate/central-bundle.zip"
-          fi
-          scripts/release/validate-request.sh "$RELEASE_VERSION" "$RELEASE_REVISION" \
-            "$manifest" "$bundle" "$RUNNER_TEMP/candidate/central-bundle.zip"
       - name: Preflight private GHCR package state
         env:
           GHCR_PUBLISH_TOKEN: ${{ secrets.GHCR_PUBLISH_TOKEN }}
         run: scripts/release/check-ghcr-package-state.sh
-      - name: Create or validate immutable release tag
-        run: |
-          tag="v$RELEASE_VERSION"
-          if ! git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null 2>&1; then
-            git -c user.name='github-actions[bot]' \
-              -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
-              tag --annotate "$tag" "$RELEASE_REVISION" \
-              --message "Cardo $RELEASE_VERSION"
-            git push origin "refs/tags/$tag"
-          fi
-          tag_revision=$(git ls-remote --tags origin "refs/tags/$tag^{}" | awk '{print $1}')
-          [[ -n $tag_revision && $tag_revision == "$RELEASE_REVISION" ]] || {
-            echo "$tag does not identify the requested revision through an annotated remote tag" >&2
-            exit 1
-          }
       - name: Import release signing key
-        if: steps.prior-central.outputs.restored == 'false'
+        if: steps.signed.outputs.restored == 'false'
         env:
           GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
         run: |
           [[ -n "$GPG_PRIVATE_KEY" ]] || { echo 'GPG_PRIVATE_KEY is not configured' >&2; exit 1; }
           printf '%s' "$GPG_PRIVATE_KEY" | gpg --batch --import
-      - name: Rebuild signed Central bundle
-        if: steps.prior-central.outputs.restored == 'false'
+      - name: Build signed Central bundle
+        if: steps.signed.outputs.restored == 'false'
         env:
           MAVEN_GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
         run: |
@@ -289,255 +198,224 @@ jobs:
           scripts/release/stage-maven.sh \
             "$RELEASE_VERSION" "$RELEASE_REVISION" "$RUNNER_TEMP/signed" --signed
           scripts/release/verify-consumer.sh "$RELEASE_VERSION" "$RUNNER_TEMP/signed/maven-repository"
-          scripts/release/validate-request.sh "$RELEASE_VERSION" "$RELEASE_REVISION" \
-            "$RUNNER_TEMP/candidate/release-manifest.json" \
-            "$RUNNER_TEMP/candidate/central-bundle.zip" \
-            "$RUNNER_TEMP/signed/central-bundle.zip"
-      - name: Check immutable Central state
+      - name: Match signed bundle to the validated candidate
+        run: |
+          scripts/release/verify-signed-bundle.py \
+            "$RUNNER_TEMP/candidate/central-bundle.zip" "$RUNNER_TEMP/signed/central-bundle.zip"
+      - name: Keep the signed bundle
+        if: steps.signed.outputs.restored == 'false'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: central-signed-bundle
+          path: ${{ runner.temp }}/signed/central-bundle.zip
+          if-no-files-found: error
+          retention-days: 90
+      - name: Choose how to reach publication
         id: central
-        run: |
-          state=$(scripts/release/check-central-state.sh \
-            "$RELEASE_VERSION" "$RUNNER_TEMP/signed/maven-repository")
-          echo "state=$state" >>"$GITHUB_OUTPUT"
-      - name: Preserve signed Central candidate before upload
-        if: steps.central.outputs.state == 'absent' && steps.prior-central.outputs.restored == 'false'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RELEASE_PRERELEASE: ${{ needs.candidate.outputs.github_prerelease }}
-        run: |
-          cp "$RUNNER_TEMP/signed/central-bundle.zip" "$RUNNER_TEMP/candidate/central-bundle.zip"
-          previous=()
-          previous_version=$(jq --raw-output '.previousStable.version // empty' \
-            "$RUNNER_TEMP/candidate/release-manifest.json")
-          if [[ -n "$previous_version" ]]; then
-            previous+=(--previous-version "$previous_version")
-            previous+=(--previous-revision "$(jq --raw-output .previousStable.sourceRevision \
-              "$RUNNER_TEMP/candidate/release-manifest.json")")
-          fi
-          scripts/release/create-manifest.py "$RELEASE_VERSION" "$RELEASE_REVISION" \
-            "$RUNNER_TEMP/candidate" "${previous[@]}"
-          notes="$RUNNER_TEMP/staged-release-notes.md"
-          printf 'Cardo %s staging evidence\n\nSource revision: %s\n\nCentral publication is pending. Inspect the Publisher Portal before any retry; never upload a second deployment for this version.\n' \
-            "$RELEASE_VERSION" "$RELEASE_REVISION" >"$notes"
-          gh release create "v$RELEASE_VERSION" --draft --verify-tag \
-            --prerelease="$RELEASE_PRERELEASE" \
-            --title "Cardo $RELEASE_VERSION" --notes-file "$notes" \
-            "$RUNNER_TEMP/signed/central-bundle.zip" \
-            "$RUNNER_TEMP/candidate/release-manifest.json"
-      - name: Upload Central bundle for manual publication
-        if: steps.central.outputs.state == 'absent' && steps.prior-central.outputs.restored == 'false'
         env:
           CENTRAL_TOKEN_PASSWORD: ${{ secrets.CENTRAL_TOKEN_PASSWORD }}
           CENTRAL_TOKEN_USERNAME: ${{ secrets.CENTRAL_TOKEN_USERNAME }}
-          GH_TOKEN: ${{ github.token }}
         run: |
-          scripts/release/upload-central.sh "$RELEASE_VERSION" \
-            "$RUNNER_TEMP/signed/central-bundle.zip" "$RUNNER_TEMP/central-deployment-id.txt"
-          gh release upload "v$RELEASE_VERSION" \
-            "$RUNNER_TEMP/central-deployment-id.txt"
-          {
-            echo '### Manual Central approval required'
-            echo
-            echo 'Publish the validated USER_MANAGED deployment in Central, then rerun this exact version and revision.'
-          } >>"$GITHUB_STEP_SUMMARY"
-      - name: Report an existing Central deployment awaiting publication
-        if: steps.central.outputs.state == 'absent' && steps.prior-central.outputs.restored == 'true'
+          plan=$(scripts/release/central-deployment.sh plan "$RELEASE_VERSION" \
+            "$RUNNER_TEMP/signed/maven-repository" "$RUNNER_TEMP/central-records")
+          echo "$plan" | tee -a "$GITHUB_OUTPUT"
+      - name: Note that an upload starts
+        if: steps.central.outputs.action == 'upload'
         run: |
-          [[ -s "$RUNNER_TEMP/central-deployment-id.txt" ]] || {
-            echo 'The signed bundle was preserved before upload, but no deployment ID was recorded.' >&2
-            echo 'Inspect the Central Publisher Portal; do not create another deployment automatically.' >&2
-            exit 1
-          }
-          {
-            echo '### Central publication is still pending'
-            echo
-            echo "Deployment: $(cat "$RUNNER_TEMP/central-deployment-id.txt")"
-            echo 'Publish that existing USER_MANAGED deployment, then rerun this exact version and revision.'
-          } >>"$GITHUB_STEP_SUMMARY"
-      - name: Stop after Central staging
-        if: steps.central.outputs.state == 'absent'
-        run: exit 0
-      - name: Install Syft
-        if: steps.central.outputs.state == 'published'
-        uses: anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
-        with:
-          syft-version: v1.44.0
-      - name: Rebuild and publish immutable images
-        if: steps.central.outputs.state == 'published'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GHCR_PUBLISH_TOKEN: ${{ secrets.GHCR_PUBLISH_TOKEN }}
-        run: |
-          scripts/release/build-images.sh "$RELEASE_VERSION" "$RELEASE_REVISION" "$RUNNER_TEMP/final-images"
-          scripts/release/verify-image-rebuild.sh \
-            "$RUNNER_TEMP/candidate/images" "$RUNNER_TEMP/final-images"
-          cp -R "$RUNNER_TEMP/final-images/." "$RUNNER_TEMP/candidate/images/"
-          previous=()
-          mkdir -p "$RUNNER_TEMP/prior-draft"
-          if gh release download "v$RELEASE_VERSION" --pattern release-manifest.json \
-            --dir "$RUNNER_TEMP/prior-draft" 2>/dev/null; then
-            previous+=("$RUNNER_TEMP/prior-draft/release-manifest.json")
-          fi
-          set +e
-          scripts/release/publish-images.sh "$RELEASE_VERSION" \
-            "$RUNNER_TEMP/final-images/images.json" "$RUNNER_TEMP/image-digests.json" "${previous[@]}"
-          publish_status=$?
-          set -e
-          if [[ $publish_status -ne 0 && -s "$RUNNER_TEMP/image-digests.json" ]]; then
-            cp "$RUNNER_TEMP/signed/central-bundle.zip" "$RUNNER_TEMP/candidate/central-bundle.zip"
-            arguments=()
-            previous_version=$(jq --raw-output '.previousStable.version // empty' \
-              "$RUNNER_TEMP/candidate/release-manifest.json")
-            if [[ -n "$previous_version" ]]; then
-              arguments+=(--previous-version "$previous_version")
-              arguments+=(--previous-revision "$(jq --raw-output .previousStable.sourceRevision \
-                "$RUNNER_TEMP/candidate/release-manifest.json")")
-            fi
-            scripts/release/create-manifest.py "$RELEASE_VERSION" "$RELEASE_REVISION" \
-              "$RUNNER_TEMP/candidate" --image-digests "$RUNNER_TEMP/image-digests.json" "${arguments[@]}"
-            gh release upload "v$RELEASE_VERSION" --clobber \
-              "$RUNNER_TEMP/candidate/release-manifest.json"
-            exit "$publish_status"
-          fi
-      - name: Preserve partial image digest evidence
-        if: failure() && steps.central.outputs.state == 'published'
+          mkdir -p "$RUNNER_TEMP/central-upload"
+          echo "$RELEASE_VERSION" >"$RUNNER_TEMP/central-upload/started-$GITHUB_RUN_ATTEMPT"
+      - name: Keep the start of the upload
+        if: steps.central.outputs.action == 'upload'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: cardo-${{ inputs.version }}-${{ inputs.revision }}-partial-image-digests-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/image-digests.json
+          name: central-started-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/central-upload/started-${{ github.run_attempt }}
           if-no-files-found: error
           retention-days: 90
-      - name: Finalize and attest release evidence
-        id: image-digests
-        if: steps.central.outputs.state == 'published'
-        run: |
-          cp "$RUNNER_TEMP/signed/central-bundle.zip" "$RUNNER_TEMP/candidate/central-bundle.zip"
-          previous=()
-          previous_version=$(jq --raw-output '.previousStable.version // empty' \
-            "$RUNNER_TEMP/candidate/release-manifest.json")
-          if [[ -n "$previous_version" ]]; then
-            previous+=(--previous-version "$previous_version")
-            previous+=(--previous-revision "$(jq --raw-output .previousStable.sourceRevision \
-              "$RUNNER_TEMP/candidate/release-manifest.json")")
-          fi
-          scripts/release/create-manifest.py "$RELEASE_VERSION" "$RELEASE_REVISION" \
-            "$RUNNER_TEMP/candidate" --image-digests "$RUNNER_TEMP/image-digests.json" "${previous[@]}"
-          scripts/release/create-checksums.sh "$RUNNER_TEMP/candidate/checksums.sha256" \
-            "$RUNNER_TEMP/signed/central-bundle.zip" \
-            "$RUNNER_TEMP/candidate/release-manifest.json" \
-            "$RUNNER_TEMP/candidate/vulnerability-report.json" \
-            "$RUNNER_TEMP/candidate/images/identity-image.cyclonedx.json" \
-            "$RUNNER_TEMP/candidate/images/invite-image.cyclonedx.json" \
-            "$RUNNER_TEMP/candidate/images/billing-image.cyclonedx.json"
-          echo "json=$(jq --compact-output . "$RUNNER_TEMP/image-digests.json")" >>"$GITHUB_OUTPUT"
-      - name: Attest release files
-        if: steps.central.outputs.state == 'published'
-        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
-        with:
-          subject-path: |
-            ${{ runner.temp }}/signed/central-bundle.zip
-            ${{ runner.temp }}/candidate/release-manifest.json
-            ${{ runner.temp }}/candidate/checksums.sha256
-            ${{ runner.temp }}/candidate/images/*-image.cyclonedx.json
-      - name: Attest Identity image
-        if: steps.central.outputs.state == 'published'
-        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
-        with:
-          subject-name: ghcr.io/lutzseverino/cardo/identity
-          subject-digest: ${{ fromJSON(steps.image-digests.outputs.json).identity }}
-          push-to-registry: false
-      - name: Attest Invite image
-        if: steps.central.outputs.state == 'published'
-        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
-        with:
-          subject-name: ghcr.io/lutzseverino/cardo/invite
-          subject-digest: ${{ fromJSON(steps.image-digests.outputs.json).invite }}
-          push-to-registry: false
-      - name: Attest Billing image
-        if: steps.central.outputs.state == 'published'
-        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
-        with:
-          subject-name: ghcr.io/lutzseverino/cardo/billing
-          subject-digest: ${{ fromJSON(steps.image-digests.outputs.json).billing }}
-          push-to-registry: false
-      - name: Create or update draft GitHub release
-        if: steps.central.outputs.state == 'published'
+      - name: Upload signed bundle to Central
+        id: upload
+        if: steps.central.outputs.action == 'upload'
         env:
-          GH_TOKEN: ${{ github.token }}
-          RELEASE_PRERELEASE: ${{ needs.candidate.outputs.github_prerelease }}
+          CENTRAL_TOKEN_PASSWORD: ${{ secrets.CENTRAL_TOKEN_PASSWORD }}
+          CENTRAL_TOKEN_USERNAME: ${{ secrets.CENTRAL_TOKEN_USERNAME }}
         run: |
-          cp "$RUNNER_TEMP/signed/central-bundle.zip" "$RUNNER_TEMP/candidate/central-bundle.zip"
-          notes="$RUNNER_TEMP/release-notes.md"
-          printf '# Cardo %s\n\n%s\n\nSource revision: %s\n' \
-            "$RELEASE_VERSION" "$RELEASE_NOTES" "$RELEASE_REVISION" >"$notes"
-          assets=(
-            "$RUNNER_TEMP/candidate/central-bundle.zip"
-            "$RUNNER_TEMP/candidate/release-manifest.json"
-            "$RUNNER_TEMP/candidate/checksums.sha256"
-            "$RUNNER_TEMP/candidate/vulnerability-report.json"
-            "$RUNNER_TEMP/candidate/images/identity-image.cyclonedx.json"
-            "$RUNNER_TEMP/candidate/images/invite-image.cyclonedx.json"
-            "$RUNNER_TEMP/candidate/images/billing-image.cyclonedx.json"
-          )
-          if gh release view "v$RELEASE_VERSION" >/dev/null 2>&1; then
-            gh release edit "v$RELEASE_VERSION" \
-              --prerelease="$RELEASE_PRERELEASE" \
-              --title "Cardo $RELEASE_VERSION" --notes-file "$notes"
-            gh release upload "v$RELEASE_VERSION" --clobber "${assets[@]}"
-          else
-            gh release create "v$RELEASE_VERSION" --draft --verify-tag \
-              --prerelease="$RELEASE_PRERELEASE" \
-              --title "Cardo $RELEASE_VERSION" --notes-file "$notes" "${assets[@]}"
-          fi
-      - name: Preserve final release manifest for private verification
-        if: steps.central.outputs.state == 'published'
+          scripts/release/upload-central.sh "$RELEASE_VERSION" \
+            "$RUNNER_TEMP/signed/central-bundle.zip" \
+            "$RUNNER_TEMP/central-upload/answer-$GITHUB_RUN_ATTEMPT"
+      - name: Keep Central's answer
+        if: always() && (steps.upload.outcome == 'success' || steps.upload.outcome == 'failure')
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: cardo-${{ inputs.version }}-${{ inputs.revision }}-final-release
-          path: ${{ runner.temp }}/candidate/release-manifest.json
-          if-no-files-found: error
-          retention-days: 7
-  verify-private-runtime:
-    needs: publish
-    if: needs.publish.outputs.central_state == 'published'
+          name: central-answer-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/central-upload/answer-${{ github.run_attempt }}
+          if-no-files-found: ignore
+          retention-days: 90
+      - name: Wait until Central has published
+        if: steps.central.outputs.action != 'published'
+        env:
+          CENTRAL_TOKEN_PASSWORD: ${{ secrets.CENTRAL_TOKEN_PASSWORD }}
+          CENTRAL_TOKEN_USERNAME: ${{ secrets.CENTRAL_TOKEN_USERNAME }}
+          EARLIER_DEPLOYMENT: ${{ steps.central.outputs.deployment_id }}
+        run: |
+          deployment=${EARLIER_DEPLOYMENT:-$(cat "$RUNNER_TEMP/central-upload/answer-$GITHUB_RUN_ATTEMPT")}
+          scripts/release/central-deployment.sh wait "$RELEASE_VERSION" \
+            "$RUNNER_TEMP/signed/maven-repository" "$deployment"
+
+  publish-images:
+    needs: [candidate, publish-central]
     environment: release
+    env:
+      RELEASE_REVISION: ${{ needs.candidate.outputs.revision }}
+      RELEASE_VERSION: ${{ needs.candidate.outputs.version }}
     permissions:
+      actions: read
+      attestations: write
       contents: read
+      id-token: write
     runs-on: ubuntu-24.04
     steps:
-      - name: Check out exact revision
+      - name: Check out the tagged revision
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.revision }}
+          fetch-depth: 0
+          persist-credentials: false
+          ref: ${{ needs.candidate.outputs.revision }}
       - name: Set up Java
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: 21
           cache: maven
-      - name: Download final release manifest
+      - name: Download validated candidate
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: cardo-${{ inputs.version }}-${{ inputs.revision }}-final-release
-          path: ${{ runner.temp }}/release
+          name: candidate
+          path: ${{ runner.temp }}/candidate
+      - name: Download signed Central bundle
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: central-signed-bundle
+          path: ${{ runner.temp }}/signed
+          github-token: ${{ github.token }}
+          run-id: ${{ github.run_id }}
+      - name: Install Syft
+        uses: anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          syft-version: v1.44.0
+      - name: Rebuild and publish immutable images
+        env:
+          GHCR_PUBLISH_TOKEN: ${{ secrets.GHCR_PUBLISH_TOKEN }}
+        run: |
+          scripts/release/build-images.sh "$RELEASE_VERSION" "$RELEASE_REVISION" "$RUNNER_TEMP/final-images"
+          scripts/release/verify-image-rebuild.sh \
+            "$RUNNER_TEMP/candidate/images" "$RUNNER_TEMP/final-images"
+          scripts/release/publish-images.sh "$RELEASE_VERSION" \
+            "$RUNNER_TEMP/final-images/images.json" "$RUNNER_TEMP/image-digests.json"
+      - name: Assemble release assets
+        id: assets
+        run: |
+          cp "$RUNNER_TEMP/signed/central-bundle.zip" "$RUNNER_TEMP/candidate/central-bundle.zip"
+          scripts/release/create-manifest.py \
+            "$RELEASE_VERSION" "$RELEASE_REVISION" "$RUNNER_TEMP/candidate" \
+            --previous-manifest "$RUNNER_TEMP/candidate/previous-release-manifest.json" \
+            --image-digests "$RUNNER_TEMP/image-digests.json"
+          mkdir "$RUNNER_TEMP/assets"
+          cp "$RUNNER_TEMP/candidate/central-bundle.zip" \
+            "$RUNNER_TEMP/candidate/release-manifest.json" \
+            "$RUNNER_TEMP/candidate/vulnerability-report.json" \
+            "$RUNNER_TEMP/candidate/images/"*-image.cyclonedx.json \
+            "$RUNNER_TEMP/assets/"
+          scripts/release/create-checksums.sh \
+            "$RUNNER_TEMP/checksums.sha256" "$RUNNER_TEMP/assets/"*
+          mv "$RUNNER_TEMP/checksums.sha256" "$RUNNER_TEMP/assets/"
+          echo "image-digests=$(jq --compact-output . "$RUNNER_TEMP/image-digests.json")" >>"$GITHUB_OUTPUT"
+      - name: Attest release files
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: |
+            ${{ runner.temp }}/assets/central-bundle.zip
+            ${{ runner.temp }}/assets/release-manifest.json
+            ${{ runner.temp }}/assets/checksums.sha256
+            ${{ runner.temp }}/assets/*-image.cyclonedx.json
+      - name: Attest Identity image
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ghcr.io/lutzseverino/cardo/identity
+          subject-digest: ${{ fromJSON(steps.assets.outputs.image-digests).identity }}
+          push-to-registry: false
+      - name: Attest Invite image
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ghcr.io/lutzseverino/cardo/invite
+          subject-digest: ${{ fromJSON(steps.assets.outputs.image-digests).invite }}
+          push-to-registry: false
+      - name: Attest Billing image
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ghcr.io/lutzseverino/cardo/billing
+          subject-digest: ${{ fromJSON(steps.assets.outputs.image-digests).billing }}
+          push-to-registry: false
+      - name: Upload release assets
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-assets
+          path: ${{ runner.temp }}/assets
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 30
+
+  verify-private-runtime:
+    needs: [candidate, publish-images]
+    environment: release
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out the tagged revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ needs.candidate.outputs.revision }}
+      - name: Set up Java
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: maven
+      - name: Download release assets
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-assets
+          path: ${{ runner.temp }}/assets
       - name: Prove private image access boundary
         env:
           GHCR_PULL_TOKEN: ${{ secrets.GHCR_PULL_TOKEN }}
         run: |
           scripts/release/verify-private-release.sh \
-            "$RUNNER_TEMP/release/release-manifest.json" lutzseverino
+            "$RUNNER_TEMP/assets/release-manifest.json" lutzseverino
 
-  finalize:
-    needs: [publish, verify-private-runtime]
-    if: needs.publish.outputs.central_state == 'published'
+  github-release:
+    needs: [candidate, verify-private-runtime]
+    env:
+      RELEASE_VERSION: ${{ needs.candidate.outputs.version }}
     permissions:
       contents: write
     runs-on: ubuntu-24.04
     steps:
-      - name: Publish verified GitHub release
+      - name: Check out the tagged revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ needs.candidate.outputs.revision }}
+      - name: Download release assets
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-assets
+          path: ${{ runner.temp }}/assets
+      - name: Publish GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_PRERELEASE: ${{ needs.publish.outputs.github_prerelease }}
         run: |
-          gh release edit "v$RELEASE_VERSION" --repo "${{ github.repository }}" \
-            --prerelease="$RELEASE_PRERELEASE" --draft=false
+          scripts/release/release-notes.py "$RELEASE_VERSION" >"$RUNNER_TEMP/release-notes.md"
+          scripts/release/create-github-release.sh "$RELEASE_VERSION" \
+            "$RUNNER_TEMP/release-notes.md" "$RUNNER_TEMP/assets"

@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
 
+# Prints published, absent or partial. Exits 1 when Central serves different
+# bytes and 75 when Central could not answer, so that callers may try again.
+
 set -Eeuo pipefail
 
 root_directory=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
@@ -32,8 +35,9 @@ for index in "${!release_files[@]}"; do
   expected=${release_files[$index]}
   relative=${expected#"$release_root/"}
   temporary="$temporary_directory/$index"
-  status=$(curl --location --silent --show-error --output "$temporary" --write-out '%{http_code}' \
-    "$base_url/$relative")
+  status=$(curl --location --silent --show-error --max-time 300 \
+    --output "$temporary" --write-out '%{http_code}' \
+    "$base_url/$relative") || status=000
   if [[ $status == 404 ]]; then
     absent=$((absent + 1))
   elif [[ $status == 200 ]]; then
@@ -42,13 +46,12 @@ for index in "${!release_files[@]}"; do
       || { echo "Central already contains different bytes for $relative" >&2; exit 1; }
   else
     echo "Central state check failed with HTTP $status for $relative" >&2
-    exit 1
+    exit 75
   fi
 done
 
 if [[ $present -gt 0 && $absent -gt 0 ]]; then
-  echo "Central contains a partial release for $version; immutable recovery requires a new version" >&2
-  exit 1
+  echo partial
 elif [[ $present -eq ${#release_files[@]} ]]; then
   echo published
 else

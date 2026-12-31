@@ -19,11 +19,14 @@ def main() -> int:
     parser.add_argument("version")
     parser.add_argument("source_revision")
     parser.add_argument("candidate_directory", type=pathlib.Path)
-    parser.add_argument("--previous-version")
-    parser.add_argument("--previous-revision")
+    parser.add_argument("--previous-manifest", type=pathlib.Path)
     parser.add_argument("--image-digests", type=pathlib.Path)
     args = parser.parse_args()
     candidate = args.candidate_directory.resolve()
+    previous = None
+    # An empty file means that there is no earlier release.
+    if args.previous_manifest and args.previous_manifest.read_text().strip():
+        previous = json.loads(args.previous_manifest.read_text())
     supported = pathlib.Path("release/supported-artifacts.txt").read_text().splitlines()
     repository = candidate / "maven-repository"
     images = json.loads((candidate / "images/images.json").read_text())["images"]
@@ -79,8 +82,8 @@ def main() -> int:
         "sourceRevision": args.source_revision,
         "tag": f"v{args.version}",
         "previousStable": (
-            {"version": args.previous_version, "sourceRevision": args.previous_revision}
-            if args.previous_version
+            {"version": previous["version"], "sourceRevision": previous["sourceRevision"]}
+            if previous
             else None
         ),
         "maven": {

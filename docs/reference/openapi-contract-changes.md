@@ -35,7 +35,7 @@ An intentional breaking change must keep the compatibility report visible and in
 
 These markers authorize review of the break; they do not hide or suppress the diff.
 
-Release automation publishes the versioned `cardo-openapi-contracts` artifact and, when a prior stable baseline exists, compares a proposed release with the most recent non-draft, non-prerelease release. The pull-request base comparison remains early feedback. Issue #95 owns compatibility for a prior stable release whose manifest or artifact shape predates the public-surface split.
+Release automation publishes the versioned `cardo-openapi-contracts` artifact and compares each release with the [previous one](releases.md#versioning-and-compatibility). The pull-request base comparison remains early feedback. In both, a contract that the base does not have yet is new and is not compared.
 
 ## Internal Test Support
 

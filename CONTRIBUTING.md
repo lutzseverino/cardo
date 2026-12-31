@@ -7,12 +7,12 @@ Thank you for improving this repository.
 The standard flow is:
 
 ```text
-issue -> branch -> commits -> pull request -> CI/review -> squash merge
+(issue) -> branch -> commits -> pull request -> CI/review -> squash merge
       -> delete branch
 ```
 
-Material behavior, architecture, release, and tooling changes require an issue.
-Automated dependency updates and genuinely trivial typo fixes are exceptions.
+Plan material behavior and architecture changes in an issue. A release or
+another change the maintainer asks for directly needs none.
 
 ### Issue
 
@@ -22,15 +22,8 @@ and validation observable.
 
 ### Branch
 
-Branch from current `main`:
-
-```text
-<type>/<issue-number>-<short-kebab-slug>
-```
-
-Allowed types are `feat`, `fix`, `docs`, `refactor`, `test`, `build`, `ci`,
-`chore`, `perf`, and `revert`. Do not include the author, agent, or tool name in
-the prefix.
+Branch from current `main`. Any short name works, because it is deleted after
+the merge.
 
 ### Commits and pull-request title
 
@@ -45,9 +38,14 @@ commit subject. Use `!` and a `BREAKING CHANGE:` footer when applicable.
 
 ### Pull request
 
-Open the pull request with `Closes #N` and complete Summary, Motivation, Impact,
-and Validation. Keep the change focused and update tests and documentation with
-the implementation.
+Open the pull request with `Closes #N`, or `Direct change: reason` when there is
+no issue, and complete Summary, Motivation, Impact, and Validation. Keep the
+change focused and update tests and documentation with the implementation.
 
 Run the canonical validation command documented by this repository. CI must
 pass before squash merge. Delete the branch after merge.
+
+## Releases
+
+[Release Cardo](docs/how-to/release-cardo.md) is the release procedure. Only a
+release pull request changes `CHANGELOG.md`.

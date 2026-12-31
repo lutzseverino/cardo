@@ -17,10 +17,12 @@ report_directory=$(mkdir -p "$4" && cd "$4" && pwd)
 temporary_directory=$(mktemp -d "${TMPDIR:-/tmp}/cardo-released-openapi.XXXXXX")
 trap 'rm -rf "$temporary_directory"' EXIT
 
+scripts/release/check-previous-manifest.py "$manifest"
 contract_jar="$temporary_directory/cardo-openapi-contracts.jar"
 url=$(jq --exit-status --raw-output '.openapiContracts.url' "$manifest")
 expected=$(jq --exit-status --raw-output '.openapiContracts.sha256' "$manifest")
-curl --fail --location --silent --show-error "$url" --output "$contract_jar"
+curl --fail --location --silent --show-error "$url" --output "$contract_jar" \
+  || { echo "cannot download the released OpenAPI contracts" >&2; exit 1; }
 actual=$(shasum -a 256 "$contract_jar" | awk '{print $1}')
 [[ $actual == "$expected" ]] \
   || { echo "released OpenAPI contracts artifact differs from its manifest" >&2; exit 1; }
@@ -40,7 +42,10 @@ output = pathlib.Path(sys.argv[3])
 with zipfile.ZipFile(sys.argv[2]) as archive:
     for document in manifest["openapiContracts"]["documents"]:
         entry = document["path"]
-        data = archive.read(entry)
+        try:
+            data = archive.read(entry)
+        except KeyError:
+            raise SystemExit(f"released OpenAPI contracts lack a document of their manifest: {entry}")
         if hashlib.sha256(data).hexdigest() != document["sha256"]:
             raise SystemExit(f"released OpenAPI document differs from its manifest: {entry}")
         relative = pathlib.PurePosixPath(entry).relative_to("META-INF/cardo/openapi")
@@ -49,6 +54,10 @@ with zipfile.ZipFile(sys.argv[2]) as archive:
         destination.write_bytes(data)
 PY
 .github/scripts/bundle-openapi.sh "$previous_source" "$previous_bundles" --bundle-only
+while IFS= read -r document; do
+  [[ -f $previous_bundles/$document.yaml ]] \
+    || { echo "released OpenAPI document $document cannot be compared any more" >&2; exit 1; }
+done < <(jq --raw-output '.openapiContracts.documents[].document' "$manifest")
 
 .github/scripts/compare-openapi.sh \
   "$oasdiff" "$previous_bundles" "$current_directory" "$report_directory"

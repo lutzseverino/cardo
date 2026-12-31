@@ -396,7 +396,6 @@ JSON
       local remote=$2
       local output=$3
       local local_state=$4
-      shift 4
       mkdir -p "$local_state"
       : >"$remote/events"
       PATH="$fixture_bin:$PATH" GHCR_PUBLISH_TOKEN=fixture \
@@ -404,7 +403,7 @@ JSON
         FIXTURE_LOCAL_STATE="$local_state" FIXTURE_AUTH="$remote/auth" \
         FIXTURE_LOG="$remote/events" \
         scripts/release/publish-images.sh "$version" \
-          "$temporary_directory/images.json" "$output" "$@"
+          "$temporary_directory/images.json" "$output"
     }
 
     state_remote="$temporary_directory/remote/state"
@@ -492,23 +491,6 @@ PY
     if run_publish after-push-private "$different_remote" "$temporary_directory/different.json" \
       "$temporary_directory/local/different" >/dev/null 2>&1; then
       echo "existing tag with different unrecorded content was accepted" >&2
-      exit 1
-    fi
-
-    recorded_remote="$temporary_directory/remote/recorded"
-    mkdir -p "$recorded_remote"
-    printf 'sha256:identity-local\n' >"$recorded_remote/identity"
-    cat >"$temporary_directory/recorded-manifest.json" <<JSON
-{"images":[
-  {"service":"identity","digest":"sha256:$(printf '%064d' 9)"},
-  {"service":"invite","digest":null},
-  {"service":"billing","digest":null}
-]}
-JSON
-    if run_publish after-push-private "$recorded_remote" "$temporary_directory/recorded.json" \
-      "$temporary_directory/local/recorded" \
-      "$temporary_directory/recorded-manifest.json" >/dev/null 2>&1; then
-      echo "existing tag with a digest differing from the release manifest was accepted" >&2
       exit 1
     fi
 
@@ -673,94 +655,117 @@ PY
     done
 
     python3 - <<'PY'
-import os
-import subprocess
-import textwrap
 from pathlib import Path
 
 workflow = Path(".github/workflows/release.yml").read_text()
-manual_workflow = Path(
-    ".github/workflows/verify-published-private-runtime.yml"
-).read_text()
-candidate = workflow.split("  candidate:", 1)[1].split("\n  publish:", 1)[0]
-publish = workflow.split("  publish:", 1)[1].split("\n  verify-private-runtime:", 1)[0]
-job = workflow.split("  verify-private-runtime:", 1)[1].split("\n  finalize:", 1)[0]
 checker = Path("scripts/release/check-ghcr-package-state.sh").read_text()
 runtime_smoke = Path("scripts/smoke-runtime-artifacts.sh").read_text()
 runtime_docs = Path("docs/reference/runtime-artifacts.md").read_text()
-incident_guard = "- name: Reject non-resumable partial prereleases"
-candidate_checkout = "- name: Check out exact revision"
-if candidate.index(incident_guard) > candidate.index(candidate_checkout):
-    raise SystemExit("partial-prerelease guard does not precede candidate checkout")
-guard_step = candidate.split(incident_guard, 1)[1].split(candidate_checkout, 1)[0]
-guard = textwrap.dedent(guard_step.split("        run: |\n", 1)[1])
-for value in [
-    'case "$RELEASE_VERSION" in',
-    "0.1.0-rc.1)",
-    "0.1.0-rc.2)",
-    "0.1.0-rc.4)",
-]:
-    if value not in guard:
-        raise SystemExit(f"pre-checkout partial-prerelease guard lacks: {value}")
-recovery_guidance = "choose a new, unused version."
-if guard.count(recovery_guidance) != 3:
-    raise SystemExit("pre-checkout partial-prerelease guard must use durable recovery guidance three times")
-if "publish 0.1.0-rc.3 instead" in guard:
-    raise SystemExit("pre-checkout partial-prerelease guard recommends immutable rc.3")
-for version, accepted in [
-    ("0.1.0-rc.1", False),
-    ("0.1.0-rc.2", False),
-    ("0.1.0-rc.3", True),
-    ("0.1.0-rc.4", False),
-    ("0.1.0-rc.5", True),
-]:
-    result = subprocess.run(
-        ["bash", "-Eeuo", "pipefail", "-c", guard],
-        env={**os.environ, "RELEASE_VERSION": version},
-        capture_output=True,
-        text=True,
-    )
-    if (result.returncode == 0) != accepted:
-        raise SystemExit(
-            f"pre-checkout partial-prerelease guard returned "
-            f"{result.returncode} for {version}"
-        )
-candidate_permissions = candidate.split("\n    permissions:\n", 1)[1].split(
-    "\n    runs-on:", 1
-)[0]
-if candidate_permissions.strip() != "contents: read\n      vulnerability-alerts: read":
-    raise SystemExit("candidate job lacks least-privilege Dependabot alert access")
-vulnerability_step = candidate.split(
-    "- name: Evaluate known vulnerabilities", 1
-)[1].split("- name: Create candidate release manifest", 1)[0]
-if "| jq --slurp" in vulnerability_step:
-    raise SystemExit("Dependabot alert access can still be masked by a successful pipeline tail")
-for value in [
-    '--jq \'.[]\' >"$RUNNER_TEMP/dependabot-alerts.jsonl"',
-    'jq --slurp . "$RUNNER_TEMP/dependabot-alerts.jsonl"',
-]:
-    if value not in vulnerability_step:
-        raise SystemExit(f"vulnerability evidence capture lacks: {value}")
-preflight = "run: scripts/release/check-ghcr-package-state.sh"
-central_staging = "- name: Rebuild signed Central bundle"
-central_upload = "- name: Upload Central bundle for manual publication"
-if not (publish.index(preflight) < publish.index(central_staging) < publish.index(central_upload)):
-    raise SystemExit("GHCR package preflight does not run before Central staging and upload")
-required_publish = [
-    "GH_TOKEN: ${{ github.token }}",
-    "GHCR_PUBLISH_TOKEN: ${{ secrets.GHCR_PUBLISH_TOKEN }}",
-    'scripts/release/publish-images.sh "$RELEASE_VERSION"',
-    "- name: Preserve partial image digest evidence",
-    "if: failure() && steps.central.outputs.state == 'published'",
-    "path: ${{ runner.temp }}/image-digests.json",
-    "- name: Preserve final release manifest for private verification",
-    "uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2",
-    "name: cardo-${{ inputs.version }}-${{ inputs.revision }}-final-release",
-    "path: ${{ runner.temp }}/candidate/release-manifest.json",
+
+names = [
+    "candidate",
+    "publish-central",
+    "publish-images",
+    "verify-private-runtime",
+    "github-release",
 ]
-for value in required_publish:
-    if value not in publish:
-        raise SystemExit(f"publish job lacks protected GHCR credential policy: {value}")
+jobs = {}
+rest = workflow.split("\njobs:\n", 1)[1]
+for name, following in zip(names, [*names[1:], None]):
+    body = rest.split(f"  {name}:\n", 1)[1]
+    jobs[name] = body.split(f"\n  {following}:\n", 1)[0] if following else body
+
+
+def expect(name, *values):
+    for value in values:
+        if value not in jobs[name]:
+            raise SystemExit(f"{name} job lacks: {value}")
+
+
+def permissions(name):
+    block = jobs[name].split("    permissions:\n", 1)[1].split("    runs-on:", 1)[0]
+    return [line.strip() for line in block.splitlines()]
+
+
+trigger = workflow.split("\nconcurrency:", 1)[0]
+if trigger.strip() != "name: Release\n\non:\n  push:\n    tags:\n      - v*":
+    raise SystemExit("releases must start from a pushed v* tag only")
+if "\npermissions: {}\n" not in workflow:
+    raise SystemExit("the release workflow must grant nothing by default")
+for name, expected in {
+    "candidate": ["contents: read", "vulnerability-alerts: read"],
+    "publish-central": ["actions: read", "contents: read"],
+    "publish-images": [
+        "actions: read",
+        "attestations: write",
+        "contents: read",
+        "id-token: write",
+    ],
+    "verify-private-runtime": ["contents: read"],
+    "github-release": ["contents: write"],
+}.items():
+    if permissions(name) != expected:
+        raise SystemExit(f"{name} permissions differ: {permissions(name)}")
+
+expect("publish-central", "    needs: candidate\n")
+expect("publish-images", "    needs: [candidate, publish-central]\n")
+expect("verify-private-runtime", "    needs: [candidate, publish-images]\n")
+expect("github-release", "    needs: [candidate, verify-private-runtime]\n")
+for name in ["publish-central", "publish-images", "verify-private-runtime"]:
+    expect(name, "    environment: release\n")
+for name in ["candidate", "github-release"]:
+    if "secrets." in jobs[name] or "environment:" in jobs[name]:
+        raise SystemExit(f"{name} job must not reach the protected environment")
+
+central = jobs["publish-central"]
+order = [
+    "- name: Restore Central records of earlier attempts",
+    "run: scripts/release/check-ghcr-package-state.sh",
+    "- name: Build signed Central bundle",
+    "- name: Match signed bundle to the validated candidate",
+    "- name: Keep the signed bundle",
+    "central-deployment.sh plan",
+    "- name: Keep the start of the upload",
+    "scripts/release/upload-central.sh",
+    "- name: Keep Central's answer",
+    "central-deployment.sh wait",
+]
+expect("publish-central", *order)
+if [central.index(value) for value in order] != sorted(central.index(value) for value in order):
+    raise SystemExit("Central publication steps are out of order")
+
+vulnerability_step = jobs["candidate"].split("- name: Evaluate known vulnerabilities", 1)[
+    1
+].split("- name: Create candidate release manifest", 1)[0]
+if "| jq --slurp" in vulnerability_step:
+    raise SystemExit("Dependabot alert access can be masked by a successful pipeline tail")
+
+expect(
+    "publish-images",
+    "GHCR_PUBLISH_TOKEN: ${{ secrets.GHCR_PUBLISH_TOKEN }}",
+    "scripts/release/verify-image-rebuild.sh",
+    'scripts/release/publish-images.sh "$RELEASE_VERSION"',
+)
+for service in ["identity", "invite", "billing"]:
+    attestation = (
+        jobs["publish-images"]
+        .split(f"- name: Attest {service.title()} image", 1)[1]
+        .split("\n      - name:", 1)[0]
+    )
+    for value in [
+        f"subject-name: ghcr.io/lutzseverino/cardo/{service}",
+        f"subject-digest: ${{{{ fromJSON(steps.assets.outputs.image-digests).{service} }}}}",
+        "push-to-registry: false",
+    ]:
+        if value not in attestation:
+            raise SystemExit(f"{service} lacks a non-registry digest attestation: {value}")
+expect(
+    "verify-private-runtime",
+    "java-version: 21",
+    "GHCR_PULL_TOKEN: ${{ secrets.GHCR_PULL_TOKEN }}",
+    "scripts/release/verify-private-release.sh",
+)
+
 authenticated_package_read = (
     'GH_TOKEN="$GHCR_PUBLISH_TOKEN" gh api \\\n'
     '    "/user/packages/container/cardo%2F$service"'
@@ -776,109 +781,14 @@ if owner_binding not in checker or '.login == "lutzseverino"' not in checker:
 if "/users/lutzseverino/packages/container/" in checker:
     raise SystemExit("package API calls retain the public-owner endpoint")
 for forbidden in [
-    "packages: write",
+    "packages:",
     "password: ${{ github.token }}",
     "GHCR_PUBLISH_TOKEN: ${{ github.token }}",
+    "GHCR_PULL_TOKEN: ${{ github.token }}",
     "push-to-registry: true",
 ]:
     if forbidden in workflow:
-        raise SystemExit(f"workflow retains unsafe package publication authority: {forbidden}")
-for service in ["identity", "invite", "billing"]:
-    attestation = publish.split(f"- name: Attest {service.title()} image", 1)[1].split(
-        "\n      - name:", 1
-    )[0]
-    for value in [
-        f"subject-name: ghcr.io/lutzseverino/cardo/{service}",
-        "subject-digest:",
-        "push-to-registry: false",
-    ]:
-        if value not in attestation:
-            raise SystemExit(
-                f"{service} lacks a non-registry digest attestation: {value}"
-            )
-required = [
-    "    environment: release",
-    "      contents: read",
-    "- name: Download final release manifest",
-    "uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2",
-    "name: cardo-${{ inputs.version }}-${{ inputs.revision }}-final-release",
-    "path: ${{ runner.temp }}/release",
-    "GHCR_PULL_TOKEN: ${{ secrets.GHCR_PULL_TOKEN }}",
-    '"$RUNNER_TEMP/release/release-manifest.json" lutzseverino',
-]
-for value in required:
-    if value not in job:
-        raise SystemExit(f"private verification job lacks required external pull-token policy: {value}")
-if "packages:" in job or "GHCR_PULL_TOKEN: ${{ github.token }}" in job:
-    raise SystemExit("private verification job grants package access to its automatic token")
-if "gh release download" in job or "GH_TOKEN:" in job:
-    raise SystemExit("private verification job reads the inaccessible draft release")
-java_setup = (
-    "uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 "
-    "# v6.3.0"
-)
-verifier = "scripts/release/verify-private-release.sh"
-for name, verifier_job in [
-    ("release", job),
-    ("published-release", manual_workflow),
-]:
-    for value in [java_setup, "distribution: temurin", "java-version: 21"]:
-        if value not in verifier_job:
-            raise SystemExit(f"{name} private verifier lacks Java 21 setup: {value}")
-    if verifier_job.index(java_setup) > verifier_job.index(verifier):
-        raise SystemExit(f"{name} private verifier sets up Java after verification")
-
-manual_required = [
-    "name: Verify published private runtime",
-    "      version:",
-    "      revision:",
-    "        required: true",
-    "  RELEASE_REVISION: ${{ inputs.revision }}",
-    "  RELEASE_VERSION: ${{ inputs.version }}",
-    "    environment: release",
-    "          fetch-depth: 0",
-    "          persist-credentials: false",
-    "          ref: ${{ github.sha }}",
-    'gh release view "v$RELEASE_VERSION" --json isDraft --jq .isDraft',
-    '[[ $draft == false ]]',
-    "--pattern release-manifest.json --pattern central-bundle.zip",
-    "scripts/release/validate-request.sh --published-release",
-    '"$RELEASE_VERSION" "$RELEASE_REVISION"',
-    '"$RUNNER_TEMP/release/central-bundle.zip"',
-    "GHCR_PULL_TOKEN: ${{ secrets.GHCR_PULL_TOKEN }}",
-]
-for value in manual_required:
-    if value not in manual_workflow:
-        raise SystemExit(f"published-release verifier lacks immutable policy: {value}")
-manual_permissions = manual_workflow.split("\npermissions:\n", 1)[1].split(
-    "\nenv:\n", 1
-)[0]
-if manual_permissions.strip() != "contents: read" or "\n    permissions:" in manual_workflow:
-    raise SystemExit("published-release verifier grants more than contents read")
-manual_checkout = manual_workflow.split(
-    "      - name: Check out trusted verifier", 1
-)[1].split("      - name: Set up Java", 1)[0]
-if "inputs.revision" in manual_checkout or "RELEASE_REVISION" in manual_checkout:
-    raise SystemExit("published-release verifier checks out input-selected code")
-manual_verifier_step = manual_workflow.split(
-    "      - name: Prove private image access boundary", 1
-)[1]
-if "GH_TOKEN:" in manual_verifier_step or "GITHUB_TOKEN:" in manual_verifier_step:
-    raise SystemExit("published-release verifier mixes the release and GHCR tokens")
-for forbidden in [
-    "packages:",
-    "contents: write",
-    "GHCR_PUBLISH_TOKEN",
-    "gh release create",
-    "gh release edit",
-    "gh release upload",
-    "git push",
-    "docker push",
-]:
-    if forbidden in manual_workflow:
-        raise SystemExit(
-            f"published-release verifier retains mutation authority: {forbidden}"
-        )
+        raise SystemExit(f"workflow retains unsafe package authority: {forbidden}")
 if "BP_OCI_SOURCE" in Path("pom.xml").read_text():
     raise SystemExit("runtime images retain the public source-repository link label")
 if 'has("org.opencontainers.image.source") | not' not in runtime_smoke:

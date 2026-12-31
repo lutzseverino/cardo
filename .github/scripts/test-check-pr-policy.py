@@ -31,16 +31,25 @@ class OpenApiBreakingPolicyTest(unittest.TestCase):
         self.assertEqual(
             [],
             POLICY.validate(
-                "refactor/36-openapi-contract-gate",
                 "refactor(openapi): enforce contract compatibility",
                 BODY,
                 "contributor",
             ),
         )
 
+    def test_direct_change_needs_a_reason_instead_of_an_issue(self) -> None:
+        title = "chore: release Cardo 0.1.0"
+        for reference, expected in (
+            ("Direct change: release requested by the maintainer.", 0),
+            ("Direct change:", 1),
+            ("", 1),
+        ):
+            body = BODY.replace("Closes #36", reference)
+            with self.subTest(reference):
+                self.assertEqual(expected, len(POLICY.validate(title, body, "contributor")))
+
     def test_break_requires_all_three_markers(self) -> None:
         errors = POLICY.validate(
-            "refactor/36-openapi-contract-gate",
             "refactor(openapi): enforce contract compatibility",
             BODY,
             "contributor",
@@ -54,7 +63,6 @@ class OpenApiBreakingPolicyTest(unittest.TestCase):
         self.assertEqual(
             [],
             POLICY.validate(
-                "refactor/36-openapi-contract-gate",
                 "refactor(openapi)!: enforce contract compatibility",
                 body,
                 "contributor",
@@ -63,10 +71,10 @@ class OpenApiBreakingPolicyTest(unittest.TestCase):
         )
 
     def test_dependabot_remains_exempt_from_unrelated_policy(self) -> None:
-        self.assertEqual([], POLICY.validate("", "", "", "dependabot[bot]"))
+        self.assertEqual([], POLICY.validate("", "", "dependabot[bot]"))
 
     def test_dependabot_cannot_bypass_breaking_approval(self) -> None:
-        errors = POLICY.validate("", "build(deps): update", "", "dependabot[bot]", True)
+        errors = POLICY.validate("build(deps): update", "", "dependabot[bot]", True)
 
         self.assertEqual(3, len(errors))
 
@@ -75,7 +83,6 @@ class OpenApiBreakingPolicyTest(unittest.TestCase):
         self.assertEqual(
             [],
             POLICY.validate(
-                "",
                 "build(deps)!: update dependency",
                 body,
                 "dependabot[bot]",
