@@ -6,6 +6,7 @@ import io.github.lutzseverino.cardo.authorization.token.RequestingPartyTokenClie
 import io.github.lutzseverino.cardo.authorization.token.RequestingPartyTokenRequest;
 import java.net.URI;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.client.RestClient;
@@ -38,6 +39,7 @@ public class KeycloakRequestingPartyTokenClient implements RequestingPartyTokenC
         rest.post()
             .uri(tokenEndpoint)
             .header(HttpHeaders.AUTHORIZATION, "Bearer " + request.accessToken())
+            .contentType(MediaType.APPLICATION_FORM_URLENCODED)
             .body(authorizationRequest(request))
             .retrieve()
             .body(TokenResponse.class);

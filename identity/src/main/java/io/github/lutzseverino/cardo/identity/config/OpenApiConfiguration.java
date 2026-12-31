@@ -1,6 +1,7 @@
 package io.github.lutzseverino.cardo.identity.config;
 
 import io.github.lutzseverino.cardo.identity.api.model.AuthenticatedPrincipalResponse;
+import io.github.lutzseverino.cardo.identity.api.model.BrowserSessionMetadataResponse;
 import io.github.lutzseverino.cardo.identity.api.model.IdentityOperationResponse;
 import io.github.lutzseverino.cardo.identity.api.model.UpdateCurrentUserRequest;
 import io.github.lutzseverino.cardo.identity.api.model.UpdateUserRequest;
@@ -99,6 +100,14 @@ public class OpenApiConfiguration {
       setNullable(openApi, UpdateCurrentUserRequest.class, "name", false);
       setNullable(openApi, UpdateUserRequest.class, "name", false);
       setNullable(openApi, UpdateUserRequest.class, "status", false);
+
+      // springdoc copies a nullable reference onto the schema it points to. Only the property is
+      // nullable in the source document.
+      openApi
+          .getComponents()
+          .getSchemas()
+          .get(BrowserSessionMetadataResponse.class.getSimpleName())
+          .setNullable(null);
     };
   }
 

@@ -66,7 +66,7 @@ import tools.jackson.databind.node.ObjectNode;
       "springdoc.paths-to-match=/api/v1/**",
       "springdoc.api-docs.path=/openapi.json",
       "springdoc.api-docs.version=OPENAPI_3_0",
-      "spring.autoconfigure.exclude=org.springframework.boot.security.oauth2.server.resource.autoconfigure.servlet.OAuth2ResourceServerAutoConfiguration"
+      "spring.autoconfigure.exclude=org.springframework.boot.security.oauth2.server.resource.autoconfigure.OAuth2ResourceServerAutoConfiguration"
     })
 class OpenApiParityTest {
 

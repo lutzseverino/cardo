@@ -17,6 +17,7 @@ import java.util.Optional;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
@@ -263,6 +264,7 @@ public class KeycloakIdentityProvider implements IdentityProvider {
     try {
       rest.post()
           .uri("/realms/{realm}/protocol/openid-connect/revoke", properties.realm())
+          .contentType(MediaType.APPLICATION_FORM_URLENCODED)
           .body(revocationRequest(refreshToken))
           .retrieve()
           .toBodilessEntity();
@@ -302,6 +304,7 @@ public class KeycloakIdentityProvider implements IdentityProvider {
       TokenResponse token =
           rest.post()
               .uri("/realms/{realm}/protocol/openid-connect/token", properties.realm())
+              .contentType(MediaType.APPLICATION_FORM_URLENCODED)
               .body(form)
               .retrieve()
               .body(TokenResponse.class);
@@ -350,6 +353,7 @@ public class KeycloakIdentityProvider implements IdentityProvider {
       TokenIntrospection introspection =
           rest.post()
               .uri("/realms/{realm}/protocol/openid-connect/token/introspect", properties.realm())
+              .contentType(MediaType.APPLICATION_FORM_URLENCODED)
               .body(tokenRequest(token))
               .retrieve()
               .body(TokenIntrospection.class);
