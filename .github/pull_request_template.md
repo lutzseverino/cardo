@@ -1,4 +1,5 @@
-Closes #  <!-- or: Direct change: reason -->
+<!-- No issue? Replace the next line with: Direct change: reason -->
+Closes #
 
 ## Summary
 
