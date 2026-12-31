@@ -166,7 +166,8 @@
                 <sourceFolder>src/gen/java</sourceFolder>
                 <useBeanValidation>true</useBeanValidation>
                 <useJakartaEe>true</useJakartaEe>
-                <useSpringBoot3>true</useSpringBoot3>
+                <useSpringBoot4>true</useSpringBoot4>
+                <useJackson3>true</useJackson3>
                 <useTags>true</useTags>
               </configOptions>
             </configuration>

@@ -7,6 +7,7 @@ import java.util.Arrays;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
+import org.springframework.http.MediaType;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
@@ -105,6 +106,7 @@ public class KeycloakClientCredentialsTokenProvider {
       TokenResponse token =
           rest.post()
               .uri("/realms/{realm}/protocol/openid-connect/token", realm)
+              .contentType(MediaType.APPLICATION_FORM_URLENCODED)
               .body(clientCredentialsGrant(scope))
               .retrieve()
               .body(TokenResponse.class);
