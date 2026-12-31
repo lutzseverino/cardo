@@ -96,10 +96,10 @@
     <maven-javadoc-plugin.version>3.12.0</maven-javadoc-plugin.version>
     <maven-source-plugin.version>3.5.0</maven-source-plugin.version>
     <project.build.outputTimestamp>1980-01-01T00:00:02Z</project.build.outputTimestamp>
-    <springdoc.version>3.1.1</springdoc.version>
+    <springdoc.version>3.2.0</springdoc.version>
     <spring-modulith.version>2.2.0</spring-modulith.version>
     <spotless.version>3.12.0</spotless.version>
-    <stripe-java.version>31.0.0</stripe-java.version>
+    <stripe-java.version>31.4.1</stripe-java.version>
     <cardo.consumer-dependency-enforcement.skip>true</cardo.consumer-dependency-enforcement.skip>
     <swagger-parser.version>2.1.49</swagger-parser.version>
   </properties>

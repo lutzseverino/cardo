@@ -7,13 +7,13 @@ updates:
     commit-message:
       prefix: chore
     ignore:
-      # A Stripe major pins a new Stripe API version. Move it together with the webhook endpoint's
-      # version, or every billing event is rejected.
+      # A Stripe major can move to a new API release train. Move it together with the webhook
+      # endpoint's version, or every billing event is rejected.
       - dependency-name: com.stripe:stripe-java
         update-types: [version-update:semver-major]
-      # springdoc 3.2 needs swagger-core 3, which swagger-parser does not support yet.
+      # springdoc 3.2.1 needs swagger-core 3, which swagger-parser does not support yet.
       - dependency-name: org.springdoc:*
-        versions: [">=3.2"]
+        versions: [">=3.2.1"]
   - package-ecosystem: github-actions
     directory: /
     schedule:
