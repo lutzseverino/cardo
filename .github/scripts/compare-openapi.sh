@@ -14,6 +14,10 @@ mkdir -p "$report_directory"
 
 breaking=0
 for service in identity invite billing; do
+  if [[ ! -f $base_directory/$service.yaml && -f $current_directory/$service.yaml ]]; then
+    echo "OpenAPI contract $service is new; nothing to compare"
+    continue
+  fi
   report="$report_directory/$service.txt"
   "$oasdiff_command" breaking --fail-on ERR \
     "$base_directory/$service.yaml" \

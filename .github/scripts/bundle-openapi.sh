@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# --bundle-only prepares an earlier state as a comparison base. A document that
+# state does not have yet is new and gets no base.
 set -euo pipefail
 
 if [[ $# -lt 2 || $# -gt 3 || ( $# -eq 3 && $3 != "--bundle-only" ) ]]; then
@@ -25,6 +27,9 @@ for specification in "${specifications[@]}"; do
     npx --no-install redocly lint \
       --config "$(pwd)/.redocly.yaml" \
       "$repository_root/$source_path"
+  elif [[ ! -f $repository_root/$source_path ]]; then
+    echo "$source_path does not exist in the comparison base"
+    continue
   fi
   npx --no-install redocly bundle \
     --config "$(pwd)/.redocly.yaml" \

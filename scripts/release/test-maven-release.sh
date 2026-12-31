@@ -5,7 +5,7 @@ set -Eeuo pipefail
 root_directory=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 cd "$root_directory"
 
-version=${1:-0.1.0-rc.0.local}
+version=${1:-0.0.0}
 revision=$(git rev-parse HEAD)
 temporary_directory=$(mktemp -d "${TMPDIR:-/tmp}/cardo-release-test.XXXXXX")
 trap 'rm -rf "$temporary_directory"' EXIT

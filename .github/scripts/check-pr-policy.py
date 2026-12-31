@@ -9,11 +9,10 @@ import sys
 
 
 ALLOWED_TYPES = "feat|fix|docs|refactor|test|build|ci|chore|perf|revert"
-BRANCH = re.compile(rf"^(?:{ALLOWED_TYPES})/[1-9][0-9]*-[a-z0-9]+(?:-[a-z0-9]+)*$")
 TITLE = re.compile(
     rf"^(?:{ALLOWED_TYPES})(?:\([a-z0-9][a-z0-9._/-]*\))?!?: [a-z0-9].+$"
 )
-ISSUE = re.compile(r"(?im)^Closes #[1-9][0-9]*\s*$")
+ISSUE = re.compile(r"(?im)^(?:Closes #[1-9][0-9]*\s*|Direct change: \S.*)$")
 BREAKING_TITLE = re.compile(
     rf"^(?:{ALLOWED_TYPES})(?:\([a-z0-9][a-z0-9._/-]*\))?!: [a-z0-9].+$"
 )
@@ -24,18 +23,14 @@ EXEMPT_AUTHORS = {"dependabot[bot]"}
 
 
 def validate(
-    branch: str, title: str, body: str, author: str, openapi_breaking: bool = False
+    title: str, body: str, author: str, openapi_breaking: bool = False
 ) -> list[str]:
     errors: list[str] = []
     if author not in EXEMPT_AUTHORS:
-        if not BRANCH.fullmatch(branch):
-            errors.append(
-                "branch must match <type>/<issue-number>-<short-kebab-slug> with an allowed type"
-            )
         if not TITLE.fullmatch(title):
             errors.append("pull-request title must be a Conventional Commit subject")
         if not ISSUE.search(body):
-            errors.append("pull-request body must contain a line in the form: Closes #123")
+            errors.append("pull-request body must contain a line in the form: Closes #123, or Direct change: reason")
         for heading in HEADINGS:
             if not re.search(rf"(?im)^## {re.escape(heading)}\s*$", body):
                 errors.append(f"pull-request body is missing: ## {heading}")
@@ -53,7 +48,6 @@ def validate(
 
 def main() -> int:
     errors = validate(
-        os.environ.get("PR_BRANCH", ""),
         os.environ.get("PR_TITLE", ""),
         os.environ.get("PR_BODY", ""),
         os.environ.get("PR_AUTHOR", ""),
