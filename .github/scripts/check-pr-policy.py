@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Validate the repository-family pull-request contract from environment data."""
+"""Check Cardo titles and OpenAPI breaks. Repo Canon checks general PR metadata."""
 
 from __future__ import annotations
 
@@ -8,17 +8,12 @@ import re
 import sys
 
 
-ALLOWED_TYPES = "feat|fix|docs|refactor|test|build|ci|chore|perf|revert"
+ALLOWED_TYPES = "feat|fix|docs|refactor|test|build|ci|chore|perf|style|revert"
 TITLE = re.compile(
-    rf"^(?:{ALLOWED_TYPES})(?:\([a-z0-9][a-z0-9._/-]*\))?!?: [a-z0-9].+$"
-)
-ISSUE = re.compile(r"(?im)^(?:Closes #[1-9][0-9]*\s*|Direct change: \S.*)$")
-BREAKING_TITLE = re.compile(
-    rf"^(?:{ALLOWED_TYPES})(?:\([a-z0-9][a-z0-9._/-]*\))?!: [a-z0-9].+$"
+    rf"^(?:{ALLOWED_TYPES})(?:\([a-z0-9][a-z0-9._/-]*\))?(?P<breaking>!)?: [a-z0-9].+$"
 )
 BREAKING_FOOTER = re.compile(r"(?im)^BREAKING CHANGE:\s+\S.+$")
 OPENAPI_MIGRATION = re.compile(r"(?im)^OpenAPI-Migration: #[1-9][0-9]*\s*$")
-HEADINGS = ("Summary", "Motivation", "Impact", "Validation")
 EXEMPT_AUTHORS = {"dependabot[bot]"}
 
 
@@ -26,16 +21,11 @@ def validate(
     title: str, body: str, author: str, openapi_breaking: bool = False
 ) -> list[str]:
     errors: list[str] = []
-    if author not in EXEMPT_AUTHORS:
-        if not TITLE.fullmatch(title):
-            errors.append("pull-request title must be a Conventional Commit subject")
-        if not ISSUE.search(body):
-            errors.append("pull-request body must contain a line in the form: Closes #123, or Direct change: reason")
-        for heading in HEADINGS:
-            if not re.search(rf"(?im)^## {re.escape(heading)}\s*$", body):
-                errors.append(f"pull-request body is missing: ## {heading}")
+    subject = TITLE.fullmatch(title)
+    if author not in EXEMPT_AUTHORS and not subject:
+        errors.append("use a Conventional Commit title with a lowercase action")
     if openapi_breaking:
-        if not BREAKING_TITLE.fullmatch(title):
+        if not subject or not subject["breaking"]:
             errors.append("breaking OpenAPI changes require ! in the pull-request title")
         if not BREAKING_FOOTER.search(body):
             errors.append("breaking OpenAPI changes require a BREAKING CHANGE: footer")

@@ -19,10 +19,10 @@ resulting `GrantPlan` or `RevocationPlan` inside the flow transaction through
 Spring Modulith and applies it asynchronously through the configured
 `AuthorizationAdminClient`.
 
-See [Authorization Grant Lifecycle](../docs/reference/authorization-grants.md)
+See [Authorization Grant Lifecycle](../docs/usage/authorization-grants.md)
 for the contract and ownership rules.
 
-See [Embed Authorization](../docs/how-to/embed-authorization.md) for schema,
+See [Embed Authorization](../docs/usage/embed-authorization.md) for schema,
 Flyway, entity scanning, repository, and bean configuration.
 
 ## Product Integration

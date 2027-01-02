@@ -28,7 +28,7 @@ or login. Products issue product grants from their own flows by staging
 `GrantPlan` instances with product-owned client authorities and resource
 actions.
 
-The accepted production [browser-session contract](../docs/reference/browser-sessions.md) requires
+The accepted production [browser-session contract](../docs/usage/browser-sessions.md) requires
 one HTTPS origin for the product frontend, product API, and reverse-proxied Identity session routes.
 Identity implements the access/refresh cookie lifecycle, CSRF bootstrap and session-mutation
 enforcement, refresh rotation, and refresh-token logout. `identity-product-auth` implements strict
@@ -49,8 +49,8 @@ repair only those mapper and role definitions before validation; it never
 creates clients or grants. Startup failures always direct operators to
 deployment provisioning and mention the flag only when every discovered drift
 is repairable by that narrow seam. See the
-[provider contract](../docs/reference/keycloak-provider-contract.md) and
-[credential migration guide](../docs/how-to/migrate-keycloak-runtime-credentials.md).
+[provider contract](../docs/usage/keycloak-provider-contract.md) and
+[credential migration guide](../docs/usage/migrate-keycloak-runtime-credentials.md).
 
 ## Browser Session Configuration
 
@@ -188,7 +188,7 @@ cardo:
 ```
 
 The product also supplies a `ProductRequestPolicy` bean for method-aware public and authenticated
-routes. See the [product integration reference](../docs/reference/product-integration.md).
+routes. See the [product integration reference](../docs/usage/product-integration.md).
 
 ## Documentation
 
@@ -199,7 +199,7 @@ Keycloak/issuer settings, distinct non-development
 distinct no-login owner and login application roles. Startup verifies the effective database and
 roles after Flyway completes. Direct Keycloak, authorization, token, session, issuer, and JWK calls default to two-second
 connection and response bounds. See the indexed
-[runtime property reference](../docs/reference/runtime-properties.md) for validation and adoption.
+[runtime property reference](../docs/usage/runtime-properties.md) for validation and adoption.
 
 Start with the [Identity documentation index](docs/README.md). Cross-project
 architecture and conventions remain in the [Cardo documentation](../docs/README.md).

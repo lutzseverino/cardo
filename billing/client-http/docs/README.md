@@ -5,14 +5,14 @@ Documentation for the Billing HTTP Client project starts with its
 
 Every host application must configure the required
 `cardo.billing.client.service-token-scope=billing` property. See the
-[scoped service-token rollout](../../../docs/how-to/roll-out-scoped-service-tokens.md)
+[scoped service-token rollout](../../../docs/usage/roll-out-scoped-service-tokens.md)
 before enabling it in a deployed caller.
 
 ## Related Repository Documentation
 
-- [Generated client code](../../../docs/reference/generated-client-code.md)
-- [Product integration](../../../docs/reference/product-integration.md)
+- [Generated client code](../../../docs/development/generated-client-code.md)
+- [Product integration](../../../docs/usage/product-integration.md)
 - [Cardo documentation](../../../docs/README.md)
 
-Use the repository's canonical [documentation templates](../../../docs/_templates/README.md)
+Use the repository's canonical [documentation templates](../../../docs/development/templates/README.md)
 when adding project-specific documents here.

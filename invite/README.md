@@ -116,7 +116,7 @@ database with distinct no-login owner and login application roles. Startup verif
 database and requires the datasource to authenticate directly as the application role after Flyway
 completes. Set both `SMTP_STARTTLS=true` and `SMTP_STARTTLS_REQUIRED=true`; production startup
 rejects either flag when missing or false. See the indexed
-[runtime property reference](../docs/reference/runtime-properties.md) for the full contract.
+[runtime property reference](../docs/usage/runtime-properties.md) for the full contract.
 
 Start with the [Invite documentation index](docs/README.md). Cross-project
 architecture and conventions remain in the [Cardo documentation](../docs/README.md).

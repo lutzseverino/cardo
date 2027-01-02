@@ -34,12 +34,12 @@ local. Identity, Invite, and Billing expose transport-independent client interfa
 with separate HTTP implementations. Authorization is embedded because grant
 staging participates in the application transaction that produces the grant.
 
-See the [integration reference](docs/reference/product-integration.md)
+See the [integration reference](docs/usage/product-integration.md)
 for artifact selection, configuration, and ownership rules.
 Deployments consume the executable JAR and OCI image process contract described
-in the [runtime artifact reference](docs/reference/runtime-artifacts.md).
+in the [runtime artifact reference](docs/usage/runtime-artifacts.md).
 Released products anonymously resolve public libraries and contracts through the
-[`cardo-bom` and immutable release contract](docs/reference/releases.md).
+[`cardo-bom` and immutable release contract](docs/usage/releases.md).
 Authorized deployment repositories pull private runtime images by digest under
 that same release identity.
 Maintainers can exercise those boundaries together through the unpublished
@@ -47,7 +47,8 @@ Maintainers can exercise those boundaries together through the unpublished
 
 ## Development
 
-Cardo targets Java 21 and Spring Boot 4.
+Cardo targets Java 21 and Spring Boot 4. See the
+[development guide](docs/development/README.md) for setup and required checks.
 
 ```bash
 ./mvnw test
@@ -65,7 +66,7 @@ boundaries, and the complete Maven test suite.
 Start with the [documentation index](docs/README.md). Documentation is organized
 by reader intent so durable guidance has one predictable home.
 Operators can inspect and repair persisted background work through the
-[durable workflow operations guide](docs/how-to/operate-durable-workflows.md).
+[durable workflow operations guide](docs/usage/operate-durable-workflows.md).
 
 ## License
 

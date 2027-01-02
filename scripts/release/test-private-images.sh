@@ -660,7 +660,7 @@ from pathlib import Path
 workflow = Path(".github/workflows/release.yml").read_text()
 checker = Path("scripts/release/check-ghcr-package-state.sh").read_text()
 runtime_smoke = Path("scripts/smoke-runtime-artifacts.sh").read_text()
-runtime_docs = Path("docs/reference/runtime-artifacts.md").read_text()
+runtime_docs = Path("docs/usage/runtime-artifacts.md").read_text()
 
 names = [
     "candidate",

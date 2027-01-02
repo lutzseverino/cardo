@@ -96,7 +96,7 @@ is Keycloak/UMA-specific behavior, not RFC 8693 OAuth Token Exchange; the `token
 configuration name describes Cardo's operation, not a portable grant type.
 
 The supported cookie topology, CSRF behavior, product exchange, and grant-convergence rules are
-defined in [Browser Sessions And Product Tokens](../../docs/reference/browser-sessions.md).
+defined in [Browser Sessions And Product Tokens](../../docs/usage/browser-sessions.md).
 
 This module does not define product resources, product grants, entitlement
 rules, invite lifecycles, or tenant lookup. Those remain product-owned.

@@ -5,10 +5,10 @@ Documentation for the Identity Product Auth project starts with its
 
 ## Related Repository Documentation
 
-- [Product integration](../../../docs/reference/product-integration.md)
-- [Browser sessions and product tokens](../../../docs/reference/browser-sessions.md)
-- [Permissions](../../../docs/explanation/permissions.md)
+- [Product integration](../../../docs/usage/product-integration.md)
+- [Browser sessions and product tokens](../../../docs/usage/browser-sessions.md)
+- [Permissions](../../../docs/usage/permissions.md)
 - [Cardo documentation](../../../docs/README.md)
 
-Use the repository's canonical [documentation templates](../../../docs/_templates/README.md)
+Use the repository's canonical [documentation templates](../../../docs/development/templates/README.md)
 when adding project-specific documents here.

@@ -54,7 +54,7 @@ teardown. The provider materializer runs twice and proves unique definitions and
 least-privilege service accounts.
 
 Run the fixture through the
-[reference-stack how-to](../../docs/how-to/run-reference-stack.md). The artifact
+[reference-stack how-to](../../docs/usage/run-reference-stack.md). The artifact
 has `maven.deploy.skip=true`, is absent from the BOM and release inventory, and
 must never be published.
 

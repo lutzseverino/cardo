@@ -8,11 +8,11 @@ Documentation for the Billing service starts with its [project overview](../READ
 
 ## Related Repository Documentation
 
-- [Set up Stripe Billing](../../docs/how-to/set-up-stripe-billing.md)
-- [Repair customer provisioning](../../docs/how-to/repair-billing-customer-provisioning.md)
-- [Operate durable workflows](../../docs/how-to/operate-durable-workflows.md)
-- [Product integration](../../docs/reference/product-integration.md)
+- [Set up Stripe Billing](../../docs/usage/set-up-stripe-billing.md)
+- [Repair customer provisioning](../../docs/usage/repair-billing-customer-provisioning.md)
+- [Operate durable workflows](../../docs/usage/operate-durable-workflows.md)
+- [Product integration](../../docs/usage/product-integration.md)
 - [Cardo documentation](../../docs/README.md)
 
-Use the repository's canonical [documentation templates](../../docs/_templates/README.md)
+Use the repository's canonical [documentation templates](../../docs/development/templates/README.md)
 when adding project-specific documents here.

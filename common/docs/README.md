@@ -4,9 +4,9 @@ Documentation for the Common project starts with its [project overview](../READM
 
 ## Related Repository Documentation
 
-- [Data protection contracts](../../docs/reference/data-protection-contracts.md)
-- [Application boundary types](../../docs/reference/application-boundary-types.md)
+- [Data protection contracts](../../docs/usage/data-protection-contracts.md)
+- [Application boundaries](../../docs/development/application-boundaries.md)
 - [Cardo documentation](../../docs/README.md)
 
-Use the repository's canonical [documentation templates](../../docs/_templates/README.md)
+Use the repository's canonical [documentation templates](../../docs/development/templates/README.md)
 when adding project-specific documents here.

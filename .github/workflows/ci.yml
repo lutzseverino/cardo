@@ -26,6 +26,8 @@ jobs:
         with:
           node-version: 24
           cache: npm
+      - name: Check documentation
+        run: node operations/repo-canon.mjs check
       - name: Install contract tools
         env:
           OASDIFF_SHA256: 76f0307718c9196f44b5efc2a8b27e8a7ccde9beddd456159b8fb18377801636
